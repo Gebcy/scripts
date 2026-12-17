@@ -36,6 +36,15 @@ done < <(rpm -qa --qf '%{NAME}\n')
 
 printf 'Система: %s\nАрхитектура: %s\nТекущие пакеты:\n' "$PRETTY_NAME" "$arch"
 rpm -q "${packages[@]}"
+needs_upgrade=0
+for p in "${packages[@]}"; do
+  version=$(rpm -q --qf '%{VERSION}' "$p")
+  if [[ $version != 8.0.* ]]; then needs_upgrade=1; fi
+done
+if (( needs_upgrade == 0 )); then
+  echo 'Все найденные компоненты уже версии 8.0.x. Изменения не требуются.'
+  exit 0
+fi
 printf '\nБудут обновлены указанные пакеты и необходимые зависимости до Zabbix 8.0.\n'
 printf 'Репозиторий используется только для этой операции; постоянные репозитории не меняются.\n'
 [[ -r /dev/tty ]] || fail 'Нужен терминал для подтверждения.'
@@ -43,12 +52,11 @@ read -r -p 'Введите yes для продолжения: ' answer </dev/tty
 [[ $answer == yes ]] || { echo 'Отменено.'; exit 0; }
 
 base="https://repo.zabbix.com/zabbix/8.0/stable/$family/$release/$arch/"
-"$pm" -y --disablerepo='zabbix*' \
-  --repofrompath="hermes-zabbix-8,$base" \
-  --enablerepo=hermes-zabbix-8 \
-  --setopt=hermes-zabbix-8.gpgcheck=1 \
-  --setopt=hermes-zabbix-8.gpgkey='https://repo.zabbix.com/RPM-GPG-KEY-ZABBIX-A14FE591 https://repo.zabbix.com/RPM-GPG-KEY-ZABBIX-B5333005' \
-  update "${packages[@]}"
+repoid="hermes-zabbix8-$$"
+repo_file=$(mktemp /etc/yum.repos.d/hermes-zabbix8-XXXXXXXX.repo)
+trap 'rm -f -- "$repo_file"' EXIT
+printf '[%s]\nname=Temporary Zabbix 8.0 repository\nbaseurl=%s\nenabled=0\ngpgcheck=1\ngpgkey=https://repo.zabbix.com/RPM-GPG-KEY-ZABBIX-A14FE591 https://repo.zabbix.com/RPM-GPG-KEY-ZABBIX-B5333005\n' "$repoid" "$base" > "$repo_file"
+"$pm" -y --disablerepo='zabbix*' --enablerepo="$repoid" update "${packages[@]}"
 
 for p in "${packages[@]}"; do
   version=$(rpm -q --qf '%{VERSION}' "$p")
