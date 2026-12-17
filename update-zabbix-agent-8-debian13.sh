@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Upgrade installed Zabbix agents on Debian 13 using the official repository.
+# Upgrade installed Zabbix agents on Debian 12/13 using the official repository.
 set -Eeuo pipefail
 fail() { printf 'Ошибка: %s\n' "$*" >&2; exit 1; }
 trap 'printf "Ошибка в строке %s; обновление остановлено.\n" "$LINENO" >&2' ERR
@@ -8,7 +8,12 @@ trap 'printf "Ошибка в строке %s; обновление остано
 [[ -r /etc/os-release ]] || fail 'Не найден /etc/os-release.'
 # shellcheck source=/dev/null
 . /etc/os-release
-[[ ${ID:-} == debian && ${VERSION_ID:-} == 13 ]] || fail 'Поддерживается только Debian 13.'
+[[ ${ID:-} == debian ]] || fail 'Поддерживается только Debian 12 или 13.'
+case ${VERSION_ID:-} in
+  12) suite=bookworm ;;
+  13) suite=trixie ;;
+  *) fail 'Поддерживается только Debian 12 или 13.' ;;
+esac
 for cmd in dpkg-query dpkg apt-get apt-cache apt-mark curl gpg systemctl; do
   command -v "$cmd" >/dev/null || fail "Не найдена команда $cmd."
 done
@@ -65,7 +70,7 @@ gpg --batch --yes --dearmor -o "$work/key.gpg" "$work/key.asc"
 chmod 644 "$work/key.gpg"
 source_file=$(mktemp /etc/apt/sources.list.d/zabbix-agent8-XXXXXXXX.list)
 chmod 644 "$source_file"
-printf 'deb [arch=%s signed-by=%s/key.gpg] https://repo.zabbix.com/zabbix/8.0/stable/debian trixie main\n' "$arch" "$work" > "$source_file"
+printf 'deb [arch=%s signed-by=%s/key.gpg] https://repo.zabbix.com/zabbix/8.0/stable/debian %s main\n' "$arch" "$work" "$suite" > "$source_file"
 apt-get -o APT::Update::Error-Mode=any update
 
 specs=()
