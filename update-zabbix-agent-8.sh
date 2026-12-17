@@ -55,7 +55,7 @@ base="https://repo.zabbix.com/zabbix/8.0/stable/$family/$release/$arch/"
 repoid="hermes-zabbix8-$$"
 repo_file=$(mktemp /etc/yum.repos.d/hermes-zabbix8-XXXXXXXX.repo)
 trap 'rm -f -- "$repo_file"' EXIT
-printf '[%s]\nname=Temporary Zabbix 8.0 repository\nbaseurl=%s\nenabled=0\ngpgcheck=1\ngpgkey=https://repo.zabbix.com/RPM-GPG-KEY-ZABBIX-A14FE591 https://repo.zabbix.com/RPM-GPG-KEY-ZABBIX-B5333005\n' "$repoid" "$base" > "$repo_file"
+printf '[%s]\nname=Temporary Zabbix 8.0 repository\nbaseurl=%s\nenabled=0\ngpgcheck=1\ngpgkey=https://repo.zabbix.com/RPM-GPG-KEY-ZABBIX-B5333005\n' "$repoid" "$base" > "$repo_file"
 "$pm" -y --disablerepo='zabbix*' --enablerepo="$repoid" update "${packages[@]}"
 
 for p in "${packages[@]}"; do
