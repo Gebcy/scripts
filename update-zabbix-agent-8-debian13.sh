@@ -71,7 +71,10 @@ chmod 644 "$work/key.gpg"
 source_file=$(mktemp /etc/apt/sources.list.d/zabbix-agent8-XXXXXXXX.list)
 chmod 644 "$source_file"
 printf 'deb [arch=%s signed-by=%s/key.gpg] https://repo.zabbix.com/zabbix/8.0/stable/debian %s main\n' "$arch" "$work" "$suite" > "$source_file"
-apt-get -o APT::Update::Error-Mode=any update
+# Refresh only this source; retain other package lists for dependencies.
+apt-get -o "Dir::Etc::sourcelist=$source_file" \
+  -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 \
+  -o APT::Update::Error-Mode=any update
 
 specs=()
 for package in "${packages[@]}"; do
