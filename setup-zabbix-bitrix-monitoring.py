@@ -27,7 +27,8 @@ import os
 import socket
 import sys
 
-SOCKETS = ('/var/lib/mysql/mysql.sock', '/run/mysqld/mysqld.sock',
+SOCKETS = ('/var/lib/mysqld/mysqld.sock', '/var/lib/mysql/mysql.sock',
+           '/run/mysqld/mysqld.sock',
            '/var/run/mysqld/mysqld.sock', '/var/run/mysql/mysql.sock',
            '/tmp/mysql.sock')
 
