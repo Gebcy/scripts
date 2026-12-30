@@ -166,7 +166,7 @@ def service_info():
 def make_snippet(python, php):
     return ('# Managed by setup-zabbix-bitrix-monitoring.py\n'
             '# PHP is CLI; database version is the local server greeting.\n'
-            'UserParameter=%s,%s -r %s\n'
+            'UserParameter=%s,%s -n -r %s\n'
             'UserParameter=%s,%s %s\n' %
             (PHP_KEY, shlex.quote(php), shlex.quote('echo PHP_VERSION;'),
              DB_KEY, shlex.quote(python), shlex.quote(HELPER))).encode()
