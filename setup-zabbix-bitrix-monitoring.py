@@ -155,12 +155,13 @@ def service_info():
     with open(proc + '/status', encoding='utf-8') as f:
         uid_line = next((x for x in f if x.startswith('Uid:')), '')
     uid_fields = uid_line.split()
-    if len(uid_fields) < 3 or int(uid_fields[2]) != pwd.getpwnam('zabbix').pw_uid:
-        fail('The agent does not run as the zabbix user; no changes made')
+    if len(uid_fields) < 3 or not uid_fields[2].isdigit():
+        fail('Cannot determine the effective agent UID')
+    agent_user = pwd.getpwuid(int(uid_fields[2])).pw_name
     config = parse_agent_config(args, default)
     if os.path.realpath(config) != config or not os.path.isfile(config):
         fail('Agent configuration is missing or is a symlink: ' + config)
-    return service, exe, config
+    return service, exe, config, agent_user
 
 
 def make_snippet(python, php):
@@ -201,8 +202,8 @@ def existing_identical(path, expected):
     return True
 
 
-def agent_test(agent, config, key, timeout=30):
-    p = run(['runuser', '-u', 'zabbix', '--', agent, '-c', config, '-t', key],
+def agent_test(agent, config, key, agent_user, timeout=30):
+    p = run(['runuser', '-u', agent_user, '--', agent, '-c', config, '-t', key],
             timeout=timeout, check=False)
     output = (p.stdout + p.stderr).strip()
     good = p.returncode == 0 and 'ZBX_NOTSUPPORTED' not in output and bool(re.search(r'\[[sutmfd]\|[^\]]+\]', output))
@@ -215,7 +216,7 @@ def main():
         return 2
     if os.geteuid() != 0:
         fail('Run this script as root')
-    for cmd in ('systemctl', 'runuser', 'usermod', 'gpasswd'):
+    for cmd in ('systemctl', 'runuser'):
         if not shutil.which(cmd):
             fail('Required command not found: ' + cmd)
     python = shutil.which('python3')
@@ -225,9 +226,18 @@ def main():
     if not os.path.isabs(php) or not os.path.isabs(python):
         fail('Cannot determine absolute interpreter paths')
     print('Backup notice: this script does not create a backup; verify your own recovery option before use.', flush=True)
-    print('Security notice: membership in mysql may grant access to database files.', flush=True)
-    user, group = pwd.getpwnam('zabbix'), grp.getgrnam('mysql')
-    service, agent, config = service_info()
+    service, agent, config, agent_user = service_info()
+    print('Agent effective user: %s' % agent_user, flush=True)
+    already_member = False
+    if agent_user == 'zabbix':
+        print('Security notice: membership in mysql may grant access to database files.', flush=True)
+        for cmd in ('usermod', 'gpasswd'):
+            if not shutil.which(cmd):
+                fail('Required command not found: ' + cmd)
+        user, group = pwd.getpwnam('zabbix'), grp.getgrnam('mysql')
+        already_member = user.pw_gid == group.gr_gid or 'zabbix' in group.gr_mem
+    else:
+        print('Agent user is not zabbix; mysql group membership will not be changed.', flush=True)
     run([agent, '-c', config, '-T'])
     with open(config, 'rb') as f:
         original_config = f.read()
@@ -247,7 +257,6 @@ def main():
     snippet_content = make_snippet(python, php)
     helper_exists = existing_identical(HELPER, helper_content)
     snippet_exists = existing_identical(snippet, snippet_content)
-    already_member = user.pw_gid == group.gr_gid or 'zabbix' in group.gr_mem
     if add_include and snippet_exists:
         fail('Existing snippet is not included by the main configuration; inspect manually')
     changed = False
@@ -280,7 +289,7 @@ def main():
                 os.fsync(f.fileno())
             changed = True
         run([agent, '-c', config, '-T'])
-        if not already_member:
+        if agent_user == 'zabbix' and not already_member:
             run(['usermod', '-a', '-G', 'mysql', 'zabbix'])
             added_group = True
             changed = True
@@ -319,18 +328,19 @@ def main():
                     print('WARNING: agent restart after rollback failed', file=sys.stderr)
     print('Agent: %s; config: %s' % (service, config), flush=True)
     print('UserParameter file: %s' % snippet, flush=True)
-    print('mysql group: %s' % ('already a member' if already_member else 'added'), flush=True)
+    group_result = ('already a member' if already_member else 'added') if agent_user == 'zabbix' else 'unchanged (agent user is not zabbix)'
+    print('mysql group: %s' % group_result, flush=True)
     checks = [(PHP_KEY, 30), (DB_KEY, 30), ('vfs.dir.size[%s,,,disk,,]' % DATADIR, 90)]
     all_ok = True
     for key, timeout in checks:
         try:
-            ok, output = agent_test(agent, config, key, timeout)
+            ok, output = agent_test(agent, config, key, agent_user, timeout)
         except (OSError, subprocess.TimeoutExpired) as exc:
             ok, output = False, str(exc)
         print('%s: %s %s' % (key, 'OK' if ok else 'FAILED', output), flush=True)
         all_ok = all_ok and ok
     if not all_ok:
-        print('One or more checks failed. No permissions or database credentials were changed automatically.', file=sys.stderr)
+        print('One or more checks failed. The agent configuration may already be applied; no filesystem modes or database credentials were changed.', file=sys.stderr)
         print('Group membership alone may not grant directory access. Check ACLs, agent timeout and database socket access.', file=sys.stderr)
         return 2
     print('Checks passed. Create Zabbix items separately; this script does not change Zabbix server.', flush=True)
